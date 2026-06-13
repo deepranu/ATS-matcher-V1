@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATS Score Checker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- PDF.js for reading PDFs -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <!-- Mammoth.js for reading DOCX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.21/mammoth.browser.min.js"></script>
+    
+    <style>
+        .circle-transition {
+            transition: stroke-dashoffset 1s ease-out;
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-50 text-gray-800 font-sans p-4 md:p-8">
+
+    <!-- Error Toast Notification -->
+    <div id="error-toast" class="fixed top-4 right-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg shadow-md hidden z-50 transition-opacity duration-300 opacity-0">
+        <span class="block sm:inline" id="error-message"></span>
+        <button onclick="hideError()" class="absolute top-0 bottom-0 right-0 px-4 py-3">
+            <i class="fa-solid fa-times"></i>
+        </button>
+    </div>
+
+    <div class="max-w-6xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <div>
+                <h1 class="text-3xl font-extrabold text-indigo-700 flex items-center gap-3">
+                    <i class="fa-solid fa-chart-simple"></i>
+                    ATS Score Checker
+                </h1>
+                <p class="text-gray-500 mt-2">Analyze your resume against job descriptions to optimize your application.</p>
+            </div>
+            <button 
+                onclick="loadSampleData()"
+                class="mt-4 md:mt-0 text-sm font-medium text-indigo-600 bg-indigo-50 px-4 py-2 rounded-lg hover:bg-indigo-100 transition-colors"
+            >
+                Load Sample Data
+            </button>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <!-- Left Column: Inputs -->
+            <div class="space-y-6">
+                
+                <!-- Job Description Input -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                    <label class="flex items-center gap-2 text-lg font-semibold text-gray-700 mb-3">
+                        <i class="fa-solid fa-briefcase text-indigo-500"></i>
+                        Job Description
+                    </label>
+                    <textarea
+                        id="jd-input"
+                        placeholder="Paste the job requirements and description here..."
+                        class="w-full h-48 p-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-none text-sm text-gray-700"
+                        oninput="checkInputs()"
+                    ></textarea>
+                </div>
+
+                <!-- Resume Input -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                    <div class="flex justify-between items-end mb-3">
+                        <label class="flex items-center gap-2 text-lg font-semibold text-gray-700">
+                            <i class="fa-regular fa-file-lines text-indigo-500"></i>
+                            Your Resume
+                        </label>
+                        
+                        <!-- File Upload Button -->
+                        <div class="relative">
+                            <input 
+                                type="file" 
+                                id="file-upload"
+                                accept=".txt,.pdf,.docx" 
+                                class="hidden" 
+                                onchange="handleFileUpload(event)"
+                            />
+                            <button 
+                                onclick="document.getElementById('file-upload').click()"
+                                class="flex items-center gap-2 text-sm text-gray-600 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors"
+                            >
+                                <i class="fa-solid fa-upload"></i>
+                                <span id="upload-btn-text">Upload Resume</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div id="file-name-display" class="hidden mb-2 text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded inline-block"></div>
+
+                    <textarea
+                        id="resume-input"
+                        placeholder="Paste your resume text here or upload a PDF, DOCX, or TXT file..."
+                        class="w-full h-64 p-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-none text-sm text-gray-700"
+                        oninput="handleResumeInput()"
+                    ></textarea>
+                </div>
+
+                <button
+                    id="analyze-btn"
+                    onclick="analyzeATS()"
+                    disabled
+                    class="w-full py-4 rounded-xl font-bold text-lg flex justify-center items-center gap-2 transition-all shadow-md bg-gray-300 text-gray-500 cursor-not-allowed"
+                >
+                    <i id="btn-icon" class="fa-solid fa-bolt"></i>
+                    <span id="btn-text">Calculate ATS Score</span>
+                </button>
+            </div>
+
+            <!-- Right Column: Results Dashboard -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 min-h-[600px] flex flex-col">
+                
+                <!-- Empty State -->
+                <div id="empty-state" class="flex-1 flex flex-col items-center justify-center text-gray-400 space-y-4">
+                    <i class="fa-solid fa-chart-pie text-6xl opacity-20"></i>
+                    <p class="text-lg text-center max-w-sm">Paste your Job Description and Resume, then click Analyze to see your ATS score and suggestions.</p>
+                </div>
+
+                <!-- Loading State -->
+                <div id="loading-state" class="hidden flex-1 flex flex-col items-center justify-center text-indigo-500 space-y-4">
+                    <i class="fa-solid fa-spinner fa-spin text-5xl"></i>
+                    <p class="font-medium animate-pulse">Scanning keywords & formatting...</p>
+                </div>
+
+                <!-- Results State -->
+                <div id="results-state" class="hidden space-y-8 fade-in h-full">
+                    
+                    <!-- Score Section -->
+                    <div class="flex flex-col items-center text-center space-y-2 pb-6 border-b border-gray-100">
+                        <h2 class="text-xl font-bold text-gray-800">Match Results</h2>
+                        
+                        <div class="relative flex items-center justify-center w-40 h-40">
+                            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+                                <circle cx="60" cy="60" r="50" class="text-gray-200 stroke-current" stroke-width="8" fill="transparent"></circle>
+                                <circle id="score-circle" cx="60" cy="60" r="50" class="text-green-500 stroke-current circle-transition" stroke-width="8" fill="transparent" stroke-linecap="round"></circle>
+                            </svg>
+                            <div class="absolute flex flex-col items-center justify-center">
+                                <span id="score-text" class="text-4xl font-bold text-gray-800">0%</span>
+                                <span class="text-xs font-medium text-gray-500 uppercase tracking-wider">Match</span>
+                            </div>
+                        </div>
+
+                        <p class="text-sm text-gray-500 max-w-md mt-2">
+                            This score represents the keyword overlap between your resume and the job description. Aim for 70%+ for the best chance of passing automated filters.
+                        </p>
+                    </div>
+
+                    <!-- Suggestions Section -->
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-circle-exclamation text-indigo-500"></i>
+                            Actionable Insights
+                        </h3>
+                        <div id="suggestions-container" class="space-y-3">
+                            <!-- Dynamic Suggestions injected here -->
+                        </div>
+                    </div>
+
+                    <!-- Keyword Analysis -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+                        
+                        <!-- Missing Keywords -->
+                        <div class="bg-red-50/50 p-5 rounded-xl border border-red-100">
+                            <h4 class="font-semibold text-red-700 flex items-center gap-1.5 mb-3">
+                                <i class="fa-solid fa-circle-xmark"></i> Missing Keywords
+                            </h4>
+                            <div id="missing-keywords-container" class="flex flex-wrap gap-2">
+                                <!-- Dynamic missing keywords -->
+                            </div>
+                        </div>
+
+                        <!-- Matching Keywords -->
+                        <div class="bg-green-50/50 p-5 rounded-xl border border-green-100">
+                            <h4 class="font-semibold text-green-700 flex items-center gap-1.5 mb-3">
+                                <i class="fa-solid fa-circle-check"></i> Matched Keywords
+                            </h4>
+                            <div id="matching-keywords-container" class="flex flex-wrap gap-2">
+                                <!-- Dynamic matching keywords -->
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Action Verbs -->
+                    <div id="action-verbs-section" class="pt-4 border-t border-gray-100 hidden">
+                        <h4 class="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                            <i class="fa-solid fa-bolt text-yellow-500"></i>
+                            Power Verbs Detected:
+                        </h4>
+                        <p id="action-verbs-text" class="text-sm text-gray-600 capitalize leading-relaxed"></p>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        // --- Helper Data ---
+        const STOP_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'if', 'in', 'into', 'is', 'it', 'no', 'not', 'of', 'on', 'or', 'such', 'that', 'the', 'their', 'then', 'there', 'these', 'they', 'this', 'to', 'was', 'will', 'with', 'about', 'from', 'how', 'when', 'where', 'who', 'we', 'you', 'your', 'i', 'my', 'me', 'am', 'have', 'has', 'had', 'do', 'does', 'did']);
+        const ACTION_VERBS = ['achieved', 'improved', 'trained', 'resolved', 'managed', 'created', 'launched', 'developed', 'spearheaded', 'led', 'designed', 'optimized', 'increased', 'decreased', 'negotiated', 'implemented', 'orchestrated', 'streamlined', 'transformed', 'delivered', 'generated', 'built', 'directed', 'coordinated', 'executed'];
+
+        // --- DOM Elements ---
+        const jdInput = document.getElementById('jd-input');
+        const resumeInput = document.getElementById('resume-input');
+        const fileUpload = document.getElementById('file-upload');
+        const uploadBtnText = document.getElementById('upload-btn-text');
+        const fileNameDisplay = document.getElementById('file-name-display');
+        const analyzeBtn = document.getElementById('analyze-btn');
+        const btnIcon = document.getElementById('btn-icon');
+        const btnText = document.getElementById('btn-text');
+        
+        // State Containers
+        const emptyState = document.getElementById('empty-state');
+        const loadingState = document.getElementById('loading-state');
+        const resultsState = document.getElementById('results-state');
+
+        // Results Elements
+        const scoreCircle = document.getElementById('score-circle');
+        const scoreText = document.getElementById('score-text');
+        const suggestionsContainer = document.getElementById('suggestions-container');
+        const missingKeywordsContainer = document.getElementById('missing-keywords-container');
+        const matchingKeywordsContainer = document.getElementById('matching-keywords-container');
+        const actionVerbsSection = document.getElementById('action-verbs-section');
+        const actionVerbsText = document.getElementById('action-verbs-text');
+        const errorToast = document.getElementById('error-toast');
+        const errorMessage = document.getElementById('error-message');
+
+        let isAnalyzing = false;
+
+        // --- Core Functions ---
+
+        // Set up PDF.js worker
+        window.pdfjsLib = window['pdfjs-dist/build/pdf'];
+        if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        }
+
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorToast.classList.remove('hidden');
+            // Small delay to allow display:block to apply before changing opacity
+            setTimeout(() => {
+                errorToast.classList.remove('opacity-0');
+                errorToast.classList.add('opacity-100');
+            }, 10);
+
+            setTimeout(hideError, 5000);
+        }
+
+        function hideError() {
+            errorToast.classList.remove('opacity-100');
+            errorToast.classList.add('opacity-0');
+            setTimeout(() => {
+                errorToast.classList.add('hidden');
+            }, 300);
+        }
+
+        async function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const allowedExtensions = ['txt', 'pdf', 'docx'];
+            const extension = file.name.split('.').pop().toLowerCase();
+
+            if (!allowedExtensions.includes(extension)) {
+                showError("Please upload a .pdf, .docx, or .txt file. (Older .doc files are not supported, please save as .docx)");
+                fileUpload.value = ''; // Reset
+                return;
+            }
+
+            uploadBtnText.textContent = "Processing...";
+            fileNameDisplay.textContent = `Loading: ${file.name}...`;
+            fileNameDisplay.classList.remove('hidden');
+
+            try {
+                let extractedText = "";
+                
+                if (extension === 'txt') {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        resumeInput.value = e.target.result;
+                        finalizeUpload(file.name);
+                    };
+                    reader.readAsText(file);
+                    return; // Wait for callback
+                } 
+                else if (extension === 'pdf') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await window.pdfjsLib.getDocument({data: arrayBuffer}).promise;
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        extractedText += content.items.map(item => item.str).join(" ") + " ";
+                    }
+                    resumeInput.value = extractedText;
+                } 
+                else if (extension === 'docx') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await mammoth.extractRawText({arrayBuffer: arrayBuffer});
+                    extractedText = result.value;
+                    resumeInput.value = extractedText;
+                }
+                
+                finalizeUpload(file.name);
+            } catch (error) {
+                console.error(error);
+                showError("Error reading file. It might be corrupted or password-protected.");
+                uploadBtnText.textContent = "Upload Resume";
+                fileNameDisplay.classList.add('hidden');
+                fileUpload.value = '';
+            }
+        }
+
+        function finalizeUpload(fileName) {
+            uploadBtnText.textContent = "Change File";
+            fileNameDisplay.textContent = `Loaded: ${fileName}`;
+            checkInputs();
+        }
+
+        function handleResumeInput() {
+            // Hide file name if user starts manually typing/pasting
+            fileNameDisplay.classList.add('hidden');
+            uploadBtnText.textContent = "Upload Resume";
+            fileUpload.value = ''; 
+            checkInputs();
+        }
+
+        function loadSampleData() {
+            jdInput.value = "We are looking for a Senior Frontend Developer to join our team. The ideal candidate will have strong experience with React, JavaScript, and CSS. You should know how to build responsive web applications using Tailwind CSS. Experience with Git, API integration, and agile methodologies is required. A strong understanding of performance optimization and web accessibility is a huge plus.";
+            
+            resumeInput.value = "Frontend Developer with 3 years of experience building web applications. I have developed several projects using JavaScript and HTML/CSS. I am familiar with version control and have worked in a team environment. I achieved a 20% speed increase on our main site and managed weekly updates.";
+            
+            handleResumeInput(); // Reset file upload UI if any
+        }
+
+        function checkInputs() {
+            const hasJd = jdInput.value.trim().length > 0;
+            const hasResume = resumeInput.value.trim().length > 0;
+
+            if (hasJd && hasResume && !isAnalyzing) {
+                analyzeBtn.disabled = false;
+                analyzeBtn.className = "w-full py-4 rounded-xl font-bold text-lg flex justify-center items-center gap-2 transition-all shadow-md bg-indigo-600 text-white hover:bg-indigo-700 hover:shadow-lg active:scale-[0.98]";
+            } else if (!isAnalyzing) {
+                analyzeBtn.disabled = true;
+                analyzeBtn.className = "w-full py-4 rounded-xl font-bold text-lg flex justify-center items-center gap-2 transition-all shadow-md bg-gray-300 text-gray-500 cursor-not-allowed";
+            }
+        }
+
+        // --- NLP Simulation Functions ---
+        function cleanText(text) {
+            return text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        function extractKeywords(text, minLength = 3) {
+            const words = cleanText(text).split(' ');
+            const keywords = {};
+            
+            words.forEach(word => {
+                if (word.length >= minLength && !STOP_WORDS.has(word) && isNaN(word)) {
+                    keywords[word] = (keywords[word] || 0) + 1;
+                }
+            });
+            
+            return Object.entries(keywords)
+                .sort((a, b) => b[1] - a[1])
+                .map(entry => entry[0]);
+        }
+
+        function findActionVerbs(text) {
+            const words = cleanText(text).split(' ');
+            const found = new Set();
+            words.forEach(word => {
+                if (ACTION_VERBS.includes(word)) found.add(word);
+            });
+            return Array.from(found);
+        }
+
+        // --- Analysis Logic ---
+        function analyzeATS() {
+            const jdText = jdInput.value;
+            const resumeText = resumeInput.value;
+
+            if (!jdText.trim() || !resumeText.trim()) return;
+
+            // UI changes for loading
+            isAnalyzing = true;
+            analyzeBtn.disabled = true;
+            btnIcon.className = "fa-solid fa-spinner fa-spin";
+            btnText.textContent = "Analyzing Resume...";
+            
+            emptyState.classList.add('hidden');
+            resultsState.classList.add('hidden');
+            loadingState.classList.remove('hidden');
+
+            // Simulate Network/Processing Delay
+            setTimeout(() => {
+                const jdKeywordsRaw = extractKeywords(jdText);
+                const targetKeywords = jdKeywordsRaw.slice(0, 20); 
+                
+                const resumeKeywords = extractKeywords(resumeText);
+                const resumeVerbs = findActionVerbs(resumeText);
+                
+                const matchingKeywords = [];
+                const missingKeywords = [];
+
+                targetKeywords.forEach(kw => {
+                    if (resumeKeywords.includes(kw)) {
+                        matchingKeywords.push(kw);
+                    } else {
+                        missingKeywords.push(kw);
+                    }
+                });
+
+                let score = targetKeywords.length > 0 
+                    ? Math.round((matchingKeywords.length / targetKeywords.length) * 100) 
+                    : 0;
+
+                const suggestions = [];
+                
+                if (score < 40) {
+                    suggestions.push({ type: 'critical', text: "Your resume is missing many core requirements from the Job Description." });
+                }
+
+                const resumeWordCount = resumeText.split(/\s+/).length;
+                if (resumeWordCount < 150) {
+                    score -= 10;
+                    suggestions.push({ type: 'warning', text: "Your resume text seems very short. Expand on your experiences and projects." });
+                } else if (resumeWordCount > 800) {
+                    suggestions.push({ type: 'warning', text: "Your resume might be too long. Try to keep it concise and under 2 pages." });
+                } else {
+                    suggestions.push({ type: 'good', text: "Good resume length." });
+                }
+
+                if (resumeVerbs.length < 3) {
+                    score -= 5;
+                    suggestions.push({ type: 'warning', text: "Use more strong action verbs (e.g., 'developed', 'managed', 'achieved') to start your bullet points." });
+                } else {
+                    suggestions.push({ type: 'good', text: `Great use of action verbs (${resumeVerbs.length} found).` });
+                }
+
+                score = Math.max(0, Math.min(100, score));
+
+                renderResults(score, matchingKeywords, missingKeywords, resumeVerbs, suggestions);
+
+                // Restore Button UI
+                isAnalyzing = false;
+                checkInputs();
+                btnIcon.className = "fa-solid fa-bolt";
+                btnText.textContent = "Calculate ATS Score";
+
+            }, 1500);
+        }
+
+        // --- Render UI ---
+        function renderResults(score, matchingKeywords, missingKeywords, resumeVerbs, suggestions) {
+            loadingState.classList.add('hidden');
+            resultsState.classList.remove('hidden');
+
+            // 1. Render Circle Score
+            const radius = 50;
+            const circumference = 2 * Math.PI * radius;
+            
+            // Set initial dash array and offset
+            scoreCircle.style.strokeDasharray = circumference;
+            scoreCircle.style.strokeDashoffset = circumference; // Start empty
+            
+            // Trigger animation in next frame
+            setTimeout(() => {
+                const offset = circumference - (score / 100) * circumference;
+                scoreCircle.style.strokeDashoffset = offset;
+                
+                // Color Logic
+                scoreCircle.classList.remove('text-red-500', 'text-yellow-500', 'text-green-500');
+                if (score >= 70) scoreCircle.classList.add('text-green-500');
+                else if (score >= 40) scoreCircle.classList.add('text-yellow-500');
+                else scoreCircle.classList.add('text-red-500');
+                
+                scoreText.textContent = `${score}%`;
+            }, 50);
+
+            // 2. Render Suggestions
+            suggestionsContainer.innerHTML = '';
+            suggestions.forEach(sug => {
+                const div = document.createElement('div');
+                let colors = '', icon = '';
+
+                if (sug.type === 'critical') {
+                    colors = 'bg-red-50 border-red-100 text-red-800';
+                    icon = '<i class="fa-solid fa-circle-xmark mt-0.5 shrink-0 text-[18px]"></i>';
+                } else if (sug.type === 'warning') {
+                    colors = 'bg-yellow-50 border-yellow-100 text-yellow-800';
+                    icon = '<i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0 text-[18px]"></i>';
+                } else {
+                    colors = 'bg-green-50 border-green-100 text-green-800';
+                    icon = '<i class="fa-solid fa-circle-check mt-0.5 shrink-0 text-[18px]"></i>';
+                }
+
+                div.className = `p-4 rounded-xl flex items-start gap-3 border ${colors}`;
+                div.innerHTML = `${icon}<p class="text-sm font-medium">${sug.text}</p>`;
+                suggestionsContainer.appendChild(div);
+            });
+
+            // 3. Render Missing Keywords
+            missingKeywordsContainer.innerHTML = '';
+            if (missingKeywords.length > 0) {
+                missingKeywords.forEach(kw => {
+                    missingKeywordsContainer.innerHTML += `<span class="bg-white border border-red-200 text-red-600 px-2.5 py-1 rounded-md text-xs font-semibold capitalize shadow-sm">${kw}</span>`;
+                });
+            } else {
+                missingKeywordsContainer.innerHTML = `<p class="text-sm text-gray-500">You matched all core keywords!</p>`;
+            }
+
+            // 4. Render Matching Keywords
+            matchingKeywordsContainer.innerHTML = '';
+            if (matchingKeywords.length > 0) {
+                matchingKeywords.forEach(kw => {
+                    matchingKeywordsContainer.innerHTML += `<span class="bg-white border border-green-200 text-green-600 px-2.5 py-1 rounded-md text-xs font-semibold capitalize shadow-sm">${kw}</span>`;
+                });
+            } else {
+                matchingKeywordsContainer.innerHTML = `<p class="text-sm text-gray-500">No core keywords matched.</p>`;
+            }
+
+            // 5. Render Action Verbs
+            if (resumeVerbs.length > 0) {
+                actionVerbsSection.classList.remove('hidden');
+                actionVerbsText.textContent = resumeVerbs.join(', ');
+            } else {
+                actionVerbsSection.classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
